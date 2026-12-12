@@ -5,9 +5,9 @@ Thư viện driver mức thanh ghi (register-level) cho STM32F103C8T6 (ARM Corte
 ## Cấu trúc
 
 ```
-inc/        # Header: base address, NVIC, peripheral structs, driver API
-src/        # Driver source: GPIO, RCC, EXTI, USART, SysTick, CAN + main.c mẫu
-startup/    # Vector table + Reset Handler (assembly)
+inc/        # Header: base address, NVIC, peripheral structs, driver API (GPIO, RCC, EXTI, USART, SysTick, CAN)
+src/        # Driver source: GPIO, RCC, EXTI, USART, SysTick, CAN + main.c mẫu (blink LED PC13)
+startup/    # Startup code: startup_stm32f103.s (vector table + Reset Handler asm) + startup_lab2.c (C version)
 linker/     # Linker script (Flash 64KB / RAM 20KB)
 Makefile    # Build bằng GNU Arm toolchain
 ```
