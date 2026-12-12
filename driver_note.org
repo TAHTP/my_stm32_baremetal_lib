@@ -1,0 +1,150 @@
+* MCU_device_header
+- đóng vai trò là nền tảng cốt lõi để xây dựng các tầng driver phần cứng , bao gôm các thanh phần định nghĩa
+** Địa chỉ cơ  sở của từng module bên trong SoC (Base address for each Module inside SoC)
+ - Định nghĩa địa chỉ bộ nhớ bắt đầu (base address) của các khối ngoại vi như (GPIO , GPIOB , USART1 ,SPI1 ,RCC, NVIC )
+** Các macros quản lý xung nhịp (clock Management Macros)
+- Cung cấp các macros phục vụ việc cấp xung nhịp (clock enable ),ngắt xung nhịp (clock disable ),hoặc khởi động lại (reset) cho từng ngoại vi cụ thế
+** Định nghĩa ngắt IRQ (IRQ definition )
+ - Liệt kê danh sách số thứ tự ngắt vật lý (IRQ number / IRQn) cho từng nguồn ngắt ngoại vi , làm tham số đầu vào cho bộ điều khiển ngắt (NVIC )
+** Cấu trúc định nghĩa thanh ghi ngoại vi (Peripheral Registers definition structure )
+- Các khối cấu trúc struct trong ngôn ngữ C ánh xạ tập hợp các thanh ghi điều khiển của từng ngoại vi theo đúng thứ tự offset bộ nhớ
+** Các macros cấu hình vi điều khiển hữu ích khác (Other useful microcontroller configuration macros)
+- các hằng số cờ trạng thái , mặt nạ bit và các macro tiện ích hỗ trợ truy xuất và thao tác phần cứng
+#+TITLE: Hướng dẫn Sử dụng các Vùng Nhớ Cơ bản trong Vi Điều Khiển
+#+AUTHOR: Tài liệu hệ thống nhúng
+#+OPTIONS: toc:nil num:t
+
+* Giới thiệu
+Tài liệu này giải thích mục đích và cách thức hoạt động khi trỏ trực tiếp vào các vùng địa chỉ base (`FLASH_Memory_BASE`, `SRAM_BASE`, `System_Memory_BASE`) trong lập trình vi điều khiển (ví dụ: dòng STM32).
+
+* Các Vùng Nhớ Cơ Bản
+
+** Trỏ vào FLASH_Memory_BASE (0x0800 0000) để làm gì?
+*** Mục đích
+Khi bạn muốn tự làm một tính năng nâng cao tên là *Giả lập bộ nhớ EEPROM* (dùng Flash để lưu dữ liệu cố định như mã thẻ từ, mật khẩu, cấu hình máy để khi mất điện không bị xóa).
+
+*** Cách hoạt động
+1. Đầu tiên, bạn dùng các thanh ghi điều khiển ở Bus AHB (`0x4002 2000`) để "mở khóa" bộ nhớ Flash.
+2. Sau khi mở khóa xong, bạn bắt buộc phải dùng một con trỏ trỏ thẳng xuống vùng nhớ thô `0x0800 0000` (cộng thêm offset đến vùng trống) để ghi đè dữ liệu xuống đó.
+
+*** Lưu ý quan trọng
+Nếu không có mốc `0x0800 0000` trong file =.h=, code C của bạn sẽ không biết phải bảo con trỏ nhảy đến đâu để ghi cái dữ liệu đó vào ô nhớ.
+
+** Trỏ vào SRAM_BASE (0x2000 0000) để làm gì?
+*** Mục đích
+Sử dụng khi bạn muốn viết các thuật toán kiểm tra hệ thống, xem bộ nhớ RAM có bị lỗi ô nhớ nào không (*Ram Test Algorithm*).
+
+*** Cách hoạt động
+1. Bạn sẽ tạo một con trỏ kiểu =uint32_t*= trỏ trực tiếp vào `SRAM_BASE`.
+2. Sau đó, cho vòng lặp chạy từ `0x2000 0000` đến hết dung lượng RAM để ghi thử số `0xAA`.
+3. Đọc lại dữ liệu tại các ô nhớ đó xem có đúng số `0xAA` không.
+   - /Kết quả/: Nếu không đúng tức là thanh RAM bên trong chip đã bị lỗi vật lý.
+
+** Trỏ vào System_Memory_BASE (0x1FFF F000) để làm gì?
+*** Mục đích
+- Vùng này chứa chương trình *Bootloader* nạp code bằng UART của hãng ST.
+- Phục vụ cho tính năng *"Tự động cập nhật phần mềm từ xa"* (OTA Firmware Update).
+
+*** Cách hoạt động
+Khi chạy tính năng cập nhật từ xa, bạn sẽ viết một đoạn code C ép chip tự nhảy vào vùng này để chạy. Lúc này, bạn phải ép kiểu địa chỉ `0x1FFFF000` thành một *con trỏ hàm* (=Function Pointer=) để ra lệnh cho CPU nhảy đến đó thực thi lệnh.
+** Trỏ vào Option Bytes (0x1FFF F800) tại sao  lại KHÔNG khai báo?
+*** Lý do không cấu hình =#define Option_Bytes_BASE=
+Lý do điểm này không được khai báo trong mã nguồn bao gồm hai nguyên nhân chính dưới đây:
+
+1. *Bài Lab này chưa dùng tới*
+   Trong khóa học cơ bản, học viên chưa cần dùng code C để tự khóa bảo mật chip hay thay đổi cấu hình sâu của Option Bytes. Thầy lược bớt đi để file header không bị quá dài dòng và gây nhiễu cho người mới bắt đầu.
+
+2. *Hãng đã map sẵn lên thanh ghi điều khiển*
+   - Để đọc dữ liệu từ Option Bytes, hãng ST đã tự động thiết kế một thanh ghi tên là =FLASH_OBR= nằm trong bộ điều khiển Flash ở Bus AHB (`0x4002 2000`).
+   - Khi chip chạy, phần cứng sẽ tự động sao chép (copy) dữ liệu từ vùng Option Bytes thô lên thanh ghi này cho bạn đọc. Do đó, bạn hầu như không cần phải dùng con trỏ trỏ trực tiếp xuống địa chỉ `0x1FFFF800` để thao tác thủ công nữa.
+
+* USART Peripheral Driver Guide (RM0008)
+
+** Tổng quan kiến trúc Khối USART
+- USART (Universal Synchronous Asynchronous Receiver Transmitter) trong STM32F1 là khối giao tiếp song công toàn phần (Full-Duplex).
+- Phần cứng chia làm 2 khối độc lập:
+  1. *Khối Truyền (Transmitter)*: Quản lý chân TX, thanh ghi đệm phát TDR và thanh ghi dịch phát (Transmit Shift Register).
+  2. *Khối Nhận (Receiver)*: Quản lý chân RX, thanh ghi đệm nhận RDR và thanh ghi dịch nhận (Receive Shift Register).
+- Thanh ghi dữ liệu `USART_DR` thực chất là thanh ghi đệm kép (Double-buffered):
+  - Khi *ghi*: CPU ghi vào bộ đệm TDR.
+  - Khi *đọc*: CPU đọc dữ liệu từ bộ đệm RDR.
+
+** Quy trình Cấu hình Khối Truyền (Transmitter Configuration Procedure)
+Bám sát hướng dẫn chuẩn mục 27.3.2 RM0008:
+1. *Bật USART Enable*: Ghi bit `UE = 1` trong thanh ghi `USART_CR1`.
+2. *Cấu hình độ dài dữ liệu (Word length)*: Cấu hình bit `M` trong `USART_CR1`:
+   - `M = 0`: 8 Data bits (chuẩn thông dụng 8N1).
+   - `M = 1`: 9 Data bits.
+3. *Cấu hình số Stop bits*: Cấu hình 2 bit `STOP[1:0]` trong `USART_CR2`:
+   - `00`: 1 Stop bit (mặc định, phổ biến nhất).
+   - `10`: 2 Stop bits (dùng cho modem, đường truyền dài).
+   - `01`: 0.5 Stop bit (dùng trong Smartcard mode khi nhận).
+   - `11`: 1.5 Stop bits (dùng trong Smartcard mode khi truyền/nhận).
+4. *Cấu hình DMA (Tùy chọn)*: Kích hoạt bit `DMAT` trong `USART_CR3` nếu dùng chế độ truyền nhiều đệm (Multibuffer / DMA).
+5. *Cài đặt tốc độ Baud*: Tính toán và nạp giá trị chia tần số vào thanh ghi `USART_BRR`.
+6. *Bật khối truyền (Transmitter Enable)*: Ghi bit `TE = 1` trong `USART_CR1`. Phần cứng sẽ tự động phát một khung rảnh (*Idle frame*) đầu tiên ra chân TX.
+7. *Ghi dữ liệu cần truyền*:
+   - Đợi cờ `TXE == 1` trong `USART_SR` (báo hiệu TDR rỗng).
+   - Ghi dữ liệu vào `USART_DR` (thao tác này tự động xóa cờ `TXE` về 0).
+   - Lặp lại cho từng byte tiếp theo.
+8. *Kết thúc truyền*:
+   - Sau khi ghi byte cuối cùng vào `USART_DR`, bắt buộc phải đợi cờ `TC == 1` (Transmission Complete).
+   - Cờ `TC = 1` đảm bảo byte cuối cùng đã bay hoàn toàn ra khỏi chân TX (tránh làm hỏng dữ liệu khi tắt USART hoặc vào chế độ Low-power/Sleep).
+
+** Quy trình Cấu hình Khối Nhận (Receiver Configuration Procedure)
+Bám sát hướng dẫn chuẩn mục 27.3.2 RM0008:
+1. *Bật USART Enable*: Ghi bit `UE = 1` trong thanh ghi `USART_CR1`.
+2. *Cấu hình độ dài dữ liệu (Word length)*: Cấu hình bit `M` trong `USART_CR1` giống bên phát.
+3. *Cấu hình số Stop bits*: Khai báo số Stop bit trong `USART_CR2` (khớp với bên phát).
+4. *Cấu hình DMA (Tùy chọn)*: Kích hoạt bit `DMAR` trong `USART_CR3` nếu nhận qua DMA.
+5. *Cài đặt tốc độ Baud*: Nạp giá trị baud rate vào thanh ghi `USART_BRR` (khớp với bên phát).
+6. *Bật khối nhận (Receiver Enable)*: Ghi bit `RE = 1` trong `USART_CR1`. Khối nhận bắt đầu dò tìm bit Start (mức LOW) trên chân RX.
+7. *Đọc dữ liệu nhận*:
+   - Đợi cờ `RXNE == 1` trong `USART_SR` (Receive Data Register Not Empty - có dữ liệu mới chuyển từ Shift Register vào RDR).
+   - Đọc dữ liệu ra từ `USART_DR` (thao tác đọc này tự động xóa cờ `RXNE` về 0).
+   - Cờ `RXNE` bắt buộc phải được đọc/xóa trước khi byte tiếp theo nhận xong để tránh lỗi tràn bộ đệm (*Overrun Error - ORE*).
+
+** Bảng Phân Biệt Các Cờ Trạng Thái và Cờ Lỗi Cần Biết
+*** Các cờ điều khiển dòng dữ liệu chính
+- *TXE (Transmit Data Register Empty)*:
+  - Bật lên 1 khi: Dữ liệu từ TDR đã chuyển xuống Shift Register, TDR đang rỗng.
+  - Xóa về 0 bằng cách: Ghi một dữ liệu mới vào `USART_DR`.
+  - Sinh ngắt nếu: Bit `TXEIE = 1`.
+- *TC (Transmission Complete)*:
+  - Bật lên 1 khi: Toàn bộ khung dữ liệu cuối cùng (kể cả Stop bit) đã phát xong ra khỏi chân TX VÀ `TXE == 1`.
+  - Xóa về 0 bằng cách: Đọc thanh ghi `USART_SR`, sau đó ghi vào `USART_DR` (Software sequence), hoặc ghi thủ công bit 0 vào vị trí TC trong `USART_SR`.
+  - Sinh ngắt nếu: Bit `TCIE = 1`.
+- *RXNE (Receive Data Register Not Empty)*:
+  - Bật lên 1 khi: Dữ liệu từ chân RX đã dịch xong vào thanh ghi nhận và copy sang bộ đệm RDR.
+  - Xóa về 0 bằng cách: Đọc thanh ghi `USART_DR` (Software read), hoặc ghi thủ công bit 0 vào RXNE.
+  - Sinh ngắt nếu: Bit `RXNEIE = 1`.
+
+*** Các cờ lỗi và cờ sự kiện đặc biệt (Receiver Error Flags)
+- *ORE (Overrun Error)*:
+  - Nguyên nhân: Byte mới đã nhận xong trên chân RX nhưng CPU chưa kịp đọc byte cũ ra khỏi RDR (cờ `RXNE` vẫn đang là 1). Dữ liệu mới bị kẹt ở Shift Register không vào được RDR.
+  - Cách xóa: Đọc `USART_SR` rồi đọc `USART_DR`.
+- *FE (Framing Error)*:
+  - Nguyên nhân: Phần cứng không nhận diện được Stop bit đúng thời điểm dự kiến (thường do sai lệch tốc độ Baud giữa bên gửi và bên nhận, hoặc dây bị nhiễu giật mức logic).
+  - Cách xóa: Đọc `USART_SR` rồi đọc `USART_DR`.
+- *NE (Noise Error)*:
+  - Nguyên nhân: Thuật toán lấy mẫu phát hiện nhiễu xung điện áp trên chân RX trong chu kỳ nhận bit.
+  - Cách xóa: Đọc `USART_SR` rồi đọc `USART_DR`.
+- *PE (Parity Error)*:
+  - Nguyên nhân: Bit chẵn lẻ (Parity) tính toán không khớp với bit cấu hình.
+  - Cách xóa: Đọc `USART_SR` rồi đọc `USART_DR`.
+- *IDLE (Idle Line Detected)*:
+  - Nguyên nhân: Phát hiện một khung rảnh (đường truyền giữ mức 1 suốt 1 frame time) sau một chuỗi dữ liệu. Rất hữu ích khi viết ngắt UART kết hợp DMA để bắt gói tin không cố định độ dài.
+  - Cách xóa: Đọc `USART_SR` rồi đọc `USART_DR`.
+- *Break Character*:
+  - Khung dữ liệu toàn bit 0 (mức LOW kéo dài 10 hoặc 11 chu kỳ bit). Phần cứng coi đây là một Framing Error để ứng dụng biết và đồng bộ lại giao thức (như trong chuẩn LIN).
+
+** Công Thức Tính Baud Rate (USART_BRR Calculation)
+- Tốc độ Baud được tính theo công thức phần cứng:
+  $$\text{Tx/Rx baud} = \frac{f_{\text{PCLK}}}{16 \times \text{USARTDIV}}$$
+- Trong đó:
+  - $f_{\text{PCLK}}$ là tần số xung nhịp cấp cho USART:
+    - USART1 nằm trên APB2 bus (thường là 72 MHz).
+    - USART2, USART3 nằm trên APB1 bus (thường là 36 MHz).
+  - Giá trị thanh ghi `USART_BRR` (16-bit) gồm 2 phần:
+    - *DIV_Mantissa[11:0]* (Bits 15:4): Phần nguyên của `USARTDIV`.
+    - *DIV_Fraction[3:0]* (Bits 3:0): Phần thập phân của `USARTDIV` nhân với 16 (làm tròn số nguyên).
